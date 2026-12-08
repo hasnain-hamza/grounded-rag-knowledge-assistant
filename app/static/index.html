@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grounded RAG Knowledge Assistant</title>
+<style>
+:root{color-scheme:light dark;--accent:#2563eb}
+body{font-family:system-ui,sans-serif;max-width:860px;margin:0 auto;padding:24px;line-height:1.5}
+h1{font-size:1.6rem;margin-bottom:4px}.sub{opacity:.75;margin-top:0}
+section{border:1px solid #8884;border-radius:12px;padding:16px;margin:16px 0}
+input,textarea,button{font:inherit;width:100%;box-sizing:border-box;padding:10px;margin:6px 0;border-radius:8px}
+button{background:var(--accent);color:#fff;border:0;cursor:pointer;width:auto;padding:10px 18px}
+.cite{font-size:.9em;opacity:.85;border-left:3px solid var(--accent);padding-left:10px;margin:8px 0}
+#status{font-size:.9em;opacity:.8}
+</style></head><body>
+<h1>Grounded RAG Knowledge Assistant</h1>
+<p class="sub">Add documents, then ask questions. Every answer cites its evidence — or refuses when the evidence is weak.</p>
+<p id="status">Loading…</p>
+
+<section><h2>1. Add a document</h2>
+<input id="title" placeholder="Title">
+<textarea id="text" rows="6" placeholder="Paste document text (min. 20 characters)"></textarea>
+<button onclick="addDoc()">Index document</button>
+<input type="file" id="file" accept=".txt,.md,.pdf">
+<button onclick="upload()">Upload .txt / .md / .pdf</button>
+<div id="docs"></div></section>
+
+<section><h2>2. Ask</h2>
+<input id="q" placeholder="e.g. What is the refund policy?">
+<button onclick="ask()">Ask with citations</button>
+<button onclick="agent()">Ask the agent</button>
+<div id="out"></div></section>
+
+<script>
+let conversationId=null;
+const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(path,opts={}){const r=await fetch(path,opts);const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.detail||r.statusText);return d;}
+async function refresh(){try{const h=await api('/health');
+  status.textContent=`${h.indexed_chunks} chunks indexed · LLM ${h.llm_enabled?'enabled':'off (extractive mode)'}`;
+  const docs=await api('/documents');
+  docsEl.innerHTML=docs.length?'<ul>'+docs.map(d=>`<li>${esc(d.title)} (${d.chunk_count} chunks)</li>`).join('')+'</ul>':'<p>No documents yet.</p>';
+ }catch(e){status.textContent='Error: '+e.message}}
+const status=document.getElementById('status'),docsEl=document.getElementById('docs');
+async function addDoc(){try{await api('/documents',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({title:title.value,text:text.value})});refresh();}catch(e){alert(e.message)}}
+async function upload(){const f=file.files[0];if(!f)return alert('Choose a file first');
+  const fd=new FormData();fd.append('file',f);
+  try{await api('/documents/upload',{method:'POST',body:fd});refresh();}catch(e){alert(e.message)}}
+function show(d){conversationId=d.conversation_id||conversationId;
+  out.innerHTML=`<p>${esc(d.answer)}</p>`+(d.tool_trace?`<p><small>Tool: ${esc(d.tool_trace[0].tool)}</small></p>`:'')
+   +(d.citations||[]).map(c=>`<div class="cite">[${c.index}] ${esc(c.title)}${c.score?' · score '+c.score:''}<br>${esc(c.excerpt||'')}</div>`).join('');}
+async function ask(){try{show(await api('/query',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({question:q.value,conversation_id:conversationId})}))}catch(e){alert(e.message)}}
+async function agent(){try{show(await api('/agent',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({message:q.value,conversation_id:conversationId})}))}catch(e){alert(e.message)}}
+refresh();
+</script></body></html>
