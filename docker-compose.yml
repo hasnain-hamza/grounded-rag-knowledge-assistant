@@ -1,0 +1,13 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_PATH: /data/knowledge.db
+      # LLM_API_KEY: ${LLM_API_KEY:-}
+      # API_KEY: ${API_KEY:-}
+    volumes:
+      - knowledge-data:/data
+volumes:
+  knowledge-data:
